@@ -16,7 +16,12 @@ function init() {
   }
 
   try {
-    bot = new TelegramBot(config.telegram.botToken, { polling: true });
+    // Initialize bot with privacy mode disabled to allow group chat access
+    bot = new TelegramBot(config.telegram.botToken, { 
+      polling: true,
+      // Disable privacy mode to allow bot to see all messages in groups
+      disablePrivacy: true
+    });
     setupHandlers();
     logger.info('Telegram bot initialized successfully');
     return bot;
@@ -35,6 +40,9 @@ function setupHandlers() {
 
   // Help command
   bot.onText(/\/help/, handleHelpCommand);
+
+  // Group help command
+  bot.onText(/\/grouphelp/, handleGroupHelpCommand);
 
   // Personality command
   bot.onText(/\/personality/, handlePersonalityCommand);
@@ -68,6 +76,7 @@ function setupHandlers() {
 async function handleStartCommand(msg) {
   const chatId = msg.chat.id;
   const user = msg.from;
+  const isGroupChat = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
 
   try {
     // Get or create user
@@ -77,7 +86,26 @@ async function handleStartCommand(msg) {
       last_name: user.last_name
     });
 
-    const welcomeMessage = `🎉 Welcome to Bookva, your AI executive assistant!
+    if (isGroupChat) {
+      const botUsername = (await bot.getMe()).username;
+      const groupWelcomeMessage = `🎉 Welcome to Bookva, your AI executive assistant!
+
+I'm here to help you with:
+📅 Calendar management and scheduling
+🎯 Goal setting and tracking
+🧠 Personalized productivity advice
+⚡ Smart scheduling suggestions
+
+**In group chats, mention me to interact:**
+@${botUsername} What's on my calendar today?
+@${botUsername} /help - Show all commands
+@${botUsername} /grouphelp - Show group instructions
+
+**For personal settings, chat with me privately!** 🤖`;
+
+      await bot.sendMessage(chatId, groupWelcomeMessage);
+    } else {
+      const welcomeMessage = `🎉 Welcome to Bookva, your AI executive assistant!
 
 I'm here to help you with:
 📅 Calendar management and scheduling
@@ -94,7 +122,9 @@ Let's get started! Use these commands:
 
 Or just chat with me naturally! 🤖`;
 
-    await bot.sendMessage(chatId, welcomeMessage);
+      await bot.sendMessage(chatId, welcomeMessage);
+    }
+    
     logger.info(`User ${user.id} started the bot`);
   } catch (error) {
     logger.error('Error in start command:', error);
@@ -107,12 +137,25 @@ Or just chat with me naturally! 🤖`;
  */
 async function handleHelpCommand(msg) {
   const chatId = msg.chat.id;
+  const isGroupChat = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
+
+  // Check if bot is mentioned in group chats
+  if (isGroupChat) {
+    const botUsername = (await bot.getMe()).username;
+    const isBotMentioned = msg.text.includes(`@${botUsername}`) || 
+                           msg.text.includes(`@${botUsername.toLowerCase()}`);
+    
+    if (!isBotMentioned) {
+      return;
+    }
+  }
 
   const helpMessage = `🤖 **Bookva Assistant Commands**
 
 **Basic Commands:**
 /start - Initialize the assistant
 /help - Show this help message
+/grouphelp - Show group chat instructions
 /personality - Set your personality preferences
 /goals - Manage your goals
 /calendar - View your calendar
@@ -136,10 +179,63 @@ I'll adapt my advice based on your personality! 🧠`;
 }
 
 /**
+ * Handle /grouphelp command
+ */
+async function handleGroupHelpCommand(msg) {
+  const chatId = msg.chat.id;
+  const botUsername = (await bot.getMe()).username;
+
+  const groupHelpMessage = `🤖 **Using Bookva in Group Chats**
+
+**How to interact with me in groups:**
+
+1. **Mention me** to get my attention:
+   \`@${botUsername} What's on my calendar today?\`
+
+2. **Available commands in groups:**
+   - \`@${botUsername} /help\` - Show help
+   - \`@${botUsername} /goals\` - Manage goals
+   - \`@${botUsername} /calendar\` - View calendar
+   - \`@${botUsername} /insights\` - Get insights
+
+3. **Natural conversation:**
+   - \`@${botUsername} Help me schedule a meeting\`
+   - \`@${botUsername} What are my goals?\`
+   - \`@${botUsername} Give me productivity advice\`
+
+**Privacy:** I only respond when mentioned to avoid spam! 🛡️
+
+**Note:** For personal settings like personality preferences, chat with me privately using /start`;
+
+  await bot.sendMessage(chatId, groupHelpMessage, { parse_mode: 'Markdown' });
+}
+
+/**
  * Handle /personality command
  */
 async function handlePersonalityCommand(msg) {
   const chatId = msg.chat.id;
+  const isGroupChat = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
+
+  // Check if bot is mentioned in group chats
+  if (isGroupChat) {
+    const botUsername = (await bot.getMe()).username;
+    const isBotMentioned = msg.text.includes(`@${botUsername}`) || 
+                           msg.text.includes(`@${botUsername.toLowerCase()}`);
+    
+    if (!isBotMentioned) {
+      return;
+    }
+  }
+
+  // For group chats, suggest private chat for personality settings
+  if (isGroupChat) {
+    await bot.sendMessage(chatId, 
+      '🎭 **Personality Settings**\n\nFor privacy, please chat with me privately to set your personality preferences!\n\nSend me a private message with /start to configure your settings.',
+      { parse_mode: 'Markdown' }
+    );
+    return;
+  }
 
   const keyboard = {
     inline_keyboard: [
@@ -172,6 +268,18 @@ async function handlePersonalityCommand(msg) {
 async function handleGoalsCommand(msg) {
   const chatId = msg.chat.id;
   const userId = msg.from.id;
+  const isGroupChat = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
+
+  // Check if bot is mentioned in group chats
+  if (isGroupChat) {
+    const botUsername = (await bot.getMe()).username;
+    const isBotMentioned = msg.text.includes(`@${botUsername}`) || 
+                           msg.text.includes(`@${botUsername.toLowerCase()}`);
+    
+    if (!isBotMentioned) {
+      return;
+    }
+  }
 
   try {
     const goals = await userService.getUserGoals(userId);
@@ -232,6 +340,18 @@ async function handleGoalsCommand(msg) {
 async function handleCalendarCommand(msg) {
   const chatId = msg.chat.id;
   const userId = msg.from.id;
+  const isGroupChat = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
+
+  // Check if bot is mentioned in group chats
+  if (isGroupChat) {
+    const botUsername = (await bot.getMe()).username;
+    const isBotMentioned = msg.text.includes(`@${botUsername}`) || 
+                           msg.text.includes(`@${botUsername.toLowerCase()}`);
+    
+    if (!isBotMentioned) {
+      return;
+    }
+  }
 
   try {
     const user = await userService.getUserByTelegramId(userId);
@@ -284,6 +404,18 @@ async function handleCalendarCommand(msg) {
 async function handleInsightsCommand(msg) {
   const chatId = msg.chat.id;
   const userId = msg.from.id;
+  const isGroupChat = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
+
+  // Check if bot is mentioned in group chats
+  if (isGroupChat) {
+    const botUsername = (await bot.getMe()).username;
+    const isBotMentioned = msg.text.includes(`@${botUsername}`) || 
+                           msg.text.includes(`@${botUsername.toLowerCase()}`);
+    
+    if (!isBotMentioned) {
+      return;
+    }
+  }
 
   try {
     const user = await userService.getUserByTelegramId(userId);
@@ -415,23 +547,57 @@ async function handleMessage(msg) {
   const chatId = msg.chat.id;
   const userId = msg.from.id;
   const userMessage = msg.text;
+  const isGroupChat = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
 
   if (!userMessage) {
     return;
   }
 
-  try {
-    // Generate AI response
-    const aiResponse = await aiService.generateResponse(userMessage, userId);
+  // For group chats, only respond if bot is mentioned or in private messages
+  if (isGroupChat) {
+    const botUsername = (await bot.getMe()).username;
+    const isBotMentioned = userMessage.includes(`@${botUsername}`) || 
+                           userMessage.includes(`@${botUsername.toLowerCase()}`);
+    
+    // If not mentioned, don't respond in group chats
+    if (!isBotMentioned) {
+      return;
+    }
+    
+    // Remove the mention from the message for processing
+    const cleanMessage = userMessage.replace(new RegExp(`@${botUsername}`, 'gi'), '').trim();
+    if (!cleanMessage) {
+      return;
+    }
+    
+    try {
+      // Generate AI response
+      const aiResponse = await aiService.generateResponse(cleanMessage, userId);
 
-    // Save conversation
-    await userService.saveConversation(userId, msg.message_id, userMessage, aiResponse);
+      // Save conversation
+      await userService.saveConversation(userId, msg.message_id, cleanMessage, aiResponse);
 
-    // Send response
-    await bot.sendMessage(chatId, aiResponse);
-  } catch (error) {
-    logger.error('Error handling message:', error);
-    await bot.sendMessage(chatId, 'Sorry, I\'m having trouble processing your message right now.');
+      // Send response
+      await bot.sendMessage(chatId, aiResponse);
+    } catch (error) {
+      logger.error('Error handling group message:', error);
+      await bot.sendMessage(chatId, 'Sorry, I\'m having trouble processing your message right now.');
+    }
+  } else {
+    // Private chat - handle normally
+    try {
+      // Generate AI response
+      const aiResponse = await aiService.generateResponse(userMessage, userId);
+
+      // Save conversation
+      await userService.saveConversation(userId, msg.message_id, userMessage, aiResponse);
+
+      // Send response
+      await bot.sendMessage(chatId, aiResponse);
+    } catch (error) {
+      logger.error('Error handling message:', error);
+      await bot.sendMessage(chatId, 'Sorry, I\'m having trouble processing your message right now.');
+    }
   }
 }
 
